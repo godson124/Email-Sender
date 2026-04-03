@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bulk Email Forwarder - SendGrid</title>
+    
+    <!-- No external SDK needed, we'll use fetch API -->
+    
+    <style>
+        :root {
+            --primary: #2563eb;
+            --bg: #f3f4f6;
+            --card: #ffffff;
+            --text: #1f2937;
+            --success: #10b981;
+            --error: #ef4444;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 1000px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        @media (max-width: 768px) {
+            .container { grid-template-columns: 1fr; }
+        }
+
+        .card {
+            background: var(--card);
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 { margin-top: 0; font-size: 1.5rem; color: var(--primary); }
+        h2 { font-size: 1.1rem; margin-bottom: 15px; }
+
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: 600; font-size: 0.9rem; }
+        
+        input, textarea {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            box-sizing: border-box;
+            font-family: inherit;
+        }
+
+        textarea { height: 150px; resize: vertical; }
+
+        button {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            width: 100%;
+            transition: background 0.2s;
+        }
+
+        button:hover { background-color: #1d4ed8; }
+        button:disabled { background-color: #9ca3af; cursor: not-allowed; }
+
+        .progress-container {
+            margin-top: 20px;
+            background: #e5e7eb;
+            border-radius: 999px;
+            height: 20px;
+            overflow: hidden;
+        }
+
+        .progress-bar {
+            background: var(--success);
+            height: 100%;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        .stats {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 10px;
+            font-size: 0.9rem;
+        }
+
+        .log-window {
+            background: #111827;
+            color: #10b981;
+            font-family: 'Courier New', monospace;
+            padding: 15px;
+            border-radius: 6px;
+            height: 300px;
+            overflow-y: auto;
+            font-size: 0.8rem;
+        }
+
+        .log-entry { margin-bottom: 4px; border-bottom: 1px solid #374151; padding-bottom: 2px; }
+        .log-error { color: #ef4444; }
+        
+        .settings-group {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .api-config {
+            background: #fef3c7;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 15px;
+            border-left: 4px solid #f59e0b;
+        }
+
+        .api-config input {
+            margin-bottom: 10px;
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- Input Section -->
+    <div class="card">
+        <h1>Bulk Email Forwarder</h1>
+        
+        <!-- SendGrid Configuration -->
+        <div class="api-config">
+            <label>⚙️ SendGrid Configuration</label>
+            <input type="text" id="apiKey" placeholder="SendGrid API Key (starts with SG...)">
+            <p style="font-size: 0.8rem; color: #666; margin: 5px 0;">
+                ⚠️ API keys are sensitive. For production, use a backend proxy.
+            </p>
+        </div>
+
+        <div class="form-group">
+            <label>Sender Email (must be verified in SendGrid)</label>
+            <input type="email" id="senderEmail" placeholder="yourbusiness@domain.com">
+        </div>
+
+        <div class="form-group">
+            <label>Sender Name</label>
+            <input type="text" id="senderName" placeholder="Your Business Name">
+        </div>
+
+        <div class="form-group">
+            <label>Recipient Emails (Paste list here)</label>
+            <textarea id="emailList" placeholder="user1@example.com&#10;user2@example.com&#10;user3@example.com"></textarea>
+        </div>
+
+        <div class="form-group">
+            <label>Subject</label>
+            <input type="text" id="subject" value="Important Update regarding your account">
+        </div>
+
+        <div class="form-group">
+            <label>Message Body</label>
+            <textarea id="body" style="height: 100px;">Hello, this is an automated message forwarded from our system.</textarea>
+        </div>
+
+        <div class="settings-group">
+            <label>Delay (ms):</label>
+            <input type="number" id="delay" value="1000" style="width: 80px;">
+            <span style="font-size: 0.8rem; color: #666;">(Prevents rate limiting)</span>
+        </div>
+
+        <button id="startBtn" onclick="startForwarding()">Start Forwarding</button>
+    </div>
+
+    <!-- Status Section -->
+    <div class="card">
+        <h2>Status Monitor</h2>
+        
+        <div class="progress-container">
+            <div class="progress-bar" id="progressBar"></div>
+        </div>
+        <div class="stats">
+            <span id="statusText">Ready</span>
+            <span id="countText">0 / 0</span>
+        </div>
+
+        <div style="margin-top: 20px;">
+            <h2>Activity Log</h2>
+            <div class="log-window" id="logWindow">
+                <div class="log-entry">System initialized...</div>
+                <div class="log-entry">⚠️ Enter your SendGrid API Key above</div>
+                <div class="log-entry">⚠️ Verify your sender email in SendGrid dashboard</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let isRunning = false;
+
+    function log(message, type = 'info') {
+        const logWindow = document.getElementById('logWindow');
+        const entry = document.createElement('div');
+        entry.className = `log-entry ${type === 'error' ? 'log-error' : ''}`;
+        const time = new Date().toLocaleTimeString();
+        entry.innerText = `[${time}] ${message}`;
+        logWindow.appendChild(entry);
+        logWindow.scrollTop = logWindow.scrollHeight;
+    }
+
+    function parseEmails(text) {
+        return text.split(/[\n,]+/).map(e => e.trim()).filter(e => e.length > 0);
+    }
+
+    // ---------------------------------------------------------  
+    // SENDGRID SEND FUNCTION (via backend proxy)
+    // ---------------------------------------------------------
+    async function sendEmailViaSendGrid(to, subject, body, fromEmail, fromName, apiKey) {
+        const emailData = {
+            to: to,
+            subject: subject,
+            body: body,
+            fromEmail: fromEmail,
+            fromName: fromName,
+            apiKey: apiKey
+        };
+
+        const response = await fetch('http://localhost:3000/api/send-email', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(emailData)
+        });
+
+        if (!response.ok) {
+            const errorData = await response.json();
+            throw new Error(`SendGrid Error: ${response.status} - ${errorData.error || 'Unknown error'}`);
+        }
+
+        return { success: true, response: response };
+    }
+
+    async function startForwarding() {
+        if (isRunning) return;
+
+        const apiKey = document.getElementById('apiKey').value.trim();
+        const senderEmail = document.getElementById('senderEmail').value.trim();
+        const senderName = document.getElementById('senderName').value.trim();
+        const emailListRaw = document.getElementById('emailList').value;
+        const subject = document.getElementById('subject').value;
+        const body = document.getElementById('body').value;
+        const delay = parseInt(document.getElementById('delay').value) || 0;
+
+        // Validation
+        if (!apiKey) {
+            alert("Please enter your SendGrid API Key.");
+            return;
+        }
+        if (!senderEmail) {
+            alert("Please enter a sender email.");
+            return;
+        }
+
+        const emails = parseEmails(emailListRaw);
+        if (emails.length === 0) {
+            alert("Please enter at least one recipient email address.");
+            return;
+        }
+
+        // SendGrid Free Tier Warning (100 emails/day)
+        if (emails.length > 100) {
+            const confirm = window.confirm(
+                `⚠️ SendGrid Free Tier Limit is 100 emails/day.\n` +
+                `You're attempting to send ${emails.length} emails.\n\n` +
+                `Continue anyway?`
+            );
+            if (!confirm) return;
+        }
+
+        if(!window.confirm(`Are you sure you want to forward to ${emails.length} recipients?`)) return;
+
+        // Reset UI
+        isRunning = true;
+        document.getElementById('startBtn').disabled = true;
+        document.getElementById('startBtn').innerText = "Sending...";
+        document.getElementById('logWindow').innerHTML = '';
+        
+        let successCount = 0;
+        let failCount = 0;
+        const total = emails.length;
+
+        log(`Starting batch job for ${total} emails...`);
+        log(`Using SendGrid API (via backend proxy) with sender: ${senderEmail}`);
+
+        for (let i = 0; i < total; i++) {
+            const currentEmail = emails[i];
+            document.getElementById('statusText').innerText = `Sending to ${currentEmail}...`;
+            document.getElementById('countText').innerText = `${i + 1} / ${total}`;
+            
+            const progressPercent = ((i) / total) * 100;
+            document.getElementById('progressBar').style.width = `${progressPercent}%`;
+
+            try {
+                await sendEmailViaSendGrid(currentEmail, subject, body, senderEmail, senderName, apiKey);
+                log(`✓ Sent to: ${currentEmail}`);
+                successCount++;
+            } catch (error) {
+                log(`✗ FAILED: ${currentEmail} - ${error.message}`, 'error');
+                failCount++;
+            }
+
+            if (delay > 0) {
+                await new Promise(r => setTimeout(r, delay));
+            }
+        }
+
+        document.getElementById('progressBar').style.width = `100%`;
+        document.getElementById('statusText').innerText = "Completed";
+        document.getElementById('startBtn').disabled = false;
+        document.getElementById('startBtn').innerText = "Start Forwarding";
+        isRunning = false;
+
+        log(`=================================`);
+        log(`Batch Complete!`);
+        log(`Success: ${successCount} | Failed: ${failCount}`);
+        log(`=================================`);
+    }
+</script>
+
+</body>
+</html>
+
+    
